@@ -437,7 +437,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
 
   app.get('/dashboard', async (_request, reply) => {
     const [products, orders, users, contacts, revenue, recentOrders, topProductGroups, recentContacts] = await Promise.all([
-      prisma.product.count({ where: { status: { not: 'ARCHIVED' } } }),
+      prisma.product.count({ where: { status: 'ACTIVE' } }),
       prisma.order.count(),
       prisma.user.count({ where: { deletedAt: null } }),
       prisma.contactMessage.count({ where: { status: 'OPEN' } }),

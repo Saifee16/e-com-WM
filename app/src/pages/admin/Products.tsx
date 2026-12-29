@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus,
@@ -52,7 +52,9 @@ const AdminProducts = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [isManagingCategories, setIsManagingCategories] = useState(false);
 
+  const requestNumber = useRef(0);
   const loadProducts = async () => {
+    const requestId = ++requestNumber.current;
     setIsLoading(true);
     setLoadError(false);
     try {
@@ -63,15 +65,17 @@ const AdminProducts = () => {
         ...(brandFilter ? { brand: brandFilter } : {}),
         ...(statusFilter === 'ALL' ? {} : { status: statusFilter }),
       });
+      if (requestId !== requestNumber.current) return;
       setProductList(response.data.data.items);
       setTotal(response.data.data.pagination.total);
       setTotalPages(response.data.data.pagination.totalPages);
       setStatusCounts(response.data.data.statusCounts ?? emptyStatusCounts);
     } catch {
+      if (requestId !== requestNumber.current) return;
       setLoadError(true);
       showToast('Failed to load products', 'error');
     } finally {
-      setIsLoading(false);
+      if (requestId === requestNumber.current) setIsLoading(false);
     }
   };
 
@@ -100,7 +104,8 @@ const AdminProducts = () => {
   }, []);
 
   useEffect(() => {
-    void loadProducts();
+    const timer = window.setTimeout(() => void loadProducts(), searchQuery ? 250 : 0);
+    return () => { window.clearTimeout(timer); requestNumber.current += 1; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [page, searchQuery, statusFilter, brandFilter]);
 
@@ -176,7 +181,7 @@ const AdminProducts = () => {
         ))}
       </div>
 
-      <p className="mb-4 text-sm font-medium text-gray-600">Total products: {statusCounts.ALL}</p>
+      <p className="mb-4 text-sm font-medium text-gray-600">Showing {productList.length} of {total} matching products ({statusCounts.ALL} total)</p>
 
       {/* Search */}
       <div className="relative mb-6">
@@ -271,15 +276,15 @@ const AdminProducts = () => {
                     >
                       <Edit2 className="w-5 h-5" />
                     </button>
-                    <button
+                    {product.status !== 'DISCARDED' && <button
                       type="button"
-                      onClick={() => handleDelete(product._id)}
+                      onClick={() => { if (window.confirm(`Move ${product.name} to Discarded? It can be restored as a draft.`)) handleDelete(product._id); }}
                       className="p-2 text-gray-500 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                       aria-label={`Discard ${product.name}`}
                       title={`Discard ${product.name}`}
                     >
                       <Trash2 className="w-5 h-5" />
-                    </button>
+                    </button>}
                     {(product.status === 'ARCHIVED' || product.status === 'DISCARDED') && (
                       <button type="button" onClick={() => restoreProduct(product._id)} className="rounded-lg px-2 py-1 text-xs font-medium text-blue-700 hover:bg-blue-50">Restore</button>
                     )}
