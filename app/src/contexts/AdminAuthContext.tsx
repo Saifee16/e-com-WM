@@ -8,7 +8,7 @@ interface AdminAuthContextType {
   adminUser: User | null;
   isAdminAuthenticated: boolean;
   isAdminLoading: boolean;
-  adminLogin: (credentials: LoginCredentials) => Promise<void>;
+  adminLogin: (credentials: LoginCredentials & { code?: string }) => Promise<void>;
   adminLogout: () => Promise<boolean>;
   refreshAdminAuth: () => Promise<User | null>;
 }
@@ -49,9 +49,9 @@ export const AdminAuthProvider: React.FC<{ children: ReactNode }> = ({ children 
     void initAdminAuth();
   }, [refreshAdminAuth]);
 
-  const adminLogin = async (credentials: LoginCredentials) => {
+  const adminLogin = async (credentials: LoginCredentials & { code?: string }) => {
     try {
-      const response = await adminAuthAPI.login(credentials.email, credentials.password);
+      const response = await adminAuthAPI.login(credentials.email, credentials.password, credentials.code);
       setAdminUser(response.data.data);
     } catch (error: unknown) {
       throw new Error(getApiErrorMessage(error, 'Admin login failed'));

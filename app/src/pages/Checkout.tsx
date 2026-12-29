@@ -86,7 +86,7 @@ const Checkout = () => {
     return (
       <div className="min-h-screen bg-gray-50 py-16">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center">
-          <h2 className="text-2xl font-bold text-gray-900 mb-4">Your cart is empty</h2>
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">Your cart is empty</h1>
           <p className="text-gray-500 mb-8">Add some items to your cart before checking out.</p>
           <button
             onClick={() => navigate('/products')}
@@ -111,7 +111,7 @@ const Checkout = () => {
             <div className="w-24 h-24 bg-green-100 rounded-full flex items-center justify-center mx-auto mb-6">
               <Check className="w-12 h-12 text-green-600" />
             </div>
-            <h2 className="text-2xl font-bold text-gray-900 mb-2">Order Confirmed!</h2>
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">Order Confirmed!</h1>
             <p className="text-gray-500 mb-6">
               Thank you for your purchase. Your order has been successfully placed.
             </p>

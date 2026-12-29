@@ -1,5 +1,6 @@
 import { adminPage, adminWindow } from '../../utils/admin-page.js';
 import type { FastifyPluginAsync } from 'fastify';
+import { randomBytes, createHash } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import argon2 from 'argon2';
 import { z } from 'zod';
@@ -229,6 +230,29 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       return ok(reply, accounts.slice(0, 100).map(mapManagedAdmin), undefined, { hasMore: accounts.length > 100 });
     });
 
+    superAdminApp.post('/invitations', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const body = managedAdminCreateSchema.pick({ firstName: true, lastName: true, email: true, phone: true }).parse(request.body);
+      const token = randomBytes(32).toString('base64url');
+      const passwordHash = await argon2.hash(randomBytes(32));
+      const expiresAt = new Date(Date.now() + 30 * 60_000);
+      try {
+        const account = await prisma.$transaction(async (tx) => {
+          const created = await tx.user.create({ data: {
+            firstName: body.firstName, lastName: body.lastName, email: body.email, phone: body.phone ?? null,
+            passwordHash, role: 'ADMIN', status: 'ACTIVE', mustChangePassword: true,
+          } });
+          await tx.passwordResetToken.create({ data: { userId: created.id, tokenHash: createHash('sha256').update('invite:' + token).digest('hex'), expiresAt } });
+          await tx.auditLog.create({ data: { actorUserId: request.authUser!.id, action: 'CREATE', entityType: 'AdminInvitation', entityId: created.id } });
+          return mapManagedAdmin(created);
+        });
+        return ok(reply.status(201), { account, token });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return fail(reply, 409, { code: 'EMAIL_REGISTERED', message: 'Email already registered.' });
+        throw error;
+      }
+    });
+
     superAdminApp.post('/account-management', async (request, reply) => {
       const body = managedAdminCreateSchema.parse(request.body);
       const policyError = creationPolicyError(reply, body.role);
@@ -331,6 +355,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         if (body.status === 'BLOCKED' || body.role === 'ADMIN' && existing.role === 'SUPER_ADMIN') {
           await revokeAllUserRefreshTokens(existing.id, body.status === 'BLOCKED' ? 'ACCOUNT_SUSPENDED' : 'ROLE_CHANGED', tx);
         }
+        await tx.passwordResetToken.updateMany({ where: { userId: existing.id, consumedAt: null }, data: { consumedAt: new Date() } });
         const safeAccount = mapManagedAdmin(updated);
         await tx.auditLog.create({
           data: {
@@ -367,6 +392,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           data: { passwordHash, mustChangePassword: body.requirePasswordChange },
         });
         await revokeAllUserRefreshTokens(existing.id, 'ADMIN_PASSWORD_RESET', tx);
+        await tx.passwordResetToken.updateMany({ where: { userId: existing.id, consumedAt: null }, data: { consumedAt: new Date() } });
         const safeAccount = mapManagedAdmin(updated);
         await tx.auditLog.create({
           data: {

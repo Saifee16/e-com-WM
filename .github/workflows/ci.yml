@@ -82,7 +82,7 @@ jobs:
         working-directory: app/backend
         run: |
           actual=$(find prisma/migrations -mindepth 1 -maxdepth 1 -type d | wc -l)
-          test "$actual" -eq 12
+          test "$actual" -eq 13
 
       - name: Lint backend
         working-directory: app
