@@ -5,6 +5,7 @@ import { env } from '../../config/env.js';
 export type AuthRealm = 'customer' | 'admin';
 
 interface AccessTokenPayload {
+  familyId?: string | undefined;
   sub: string;
   email: string;
   role: string;
@@ -19,6 +20,7 @@ const sign = (payload: string) => {
 };
 
 const accessTokenPayloadSchema = z.object({
+  familyId: z.string().uuid().optional(),
   sub: z.string().uuid(),
   email: z.string().email(),
   role: z.string(),

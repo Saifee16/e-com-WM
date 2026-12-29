@@ -69,7 +69,7 @@ const CartDrawer = ({ open, onOpenChange }: CartDrawerProps) => {
             </div>
             <h3 className="text-lg font-semibold text-gray-950">Your cart is empty</h3>
             <p className="mt-2 max-w-xs text-sm leading-6 text-gray-500">
-              Add a device to your cart and it will appear here with live backend pricing and stock checks.
+              Choose a device to see your total. We check price and availability at checkout.
             </p>
             <Button onClick={continueShopping} className="mt-6 bg-blue-600 text-white hover:bg-blue-700">
               Browse products

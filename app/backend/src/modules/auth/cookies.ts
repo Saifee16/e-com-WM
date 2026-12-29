@@ -29,12 +29,13 @@ const cookieSettings = (realm: AuthRealm) => ({
   path: realm === 'admin' ? ADMIN_COOKIE_PATH : CUSTOMER_COOKIE_PATH,
 });
 
-export const issueAccessToken = (user: SessionUser, reply: FastifyReply, realm: AuthRealm) => {
+export const issueAccessToken = (user: SessionUser, reply: FastifyReply, realm: AuthRealm, familyId?: string) => {
   const token = createAccessToken({
     sub: user.id,
     email: user.email,
     role: user.role,
     aud: realm,
+    ...(realm === 'admin' && familyId ? { familyId } : {}),
   });
   const cookie = cookieSettings(realm);
 
@@ -56,9 +57,9 @@ export const issueAuthSession = async (
   reply: FastifyReply,
   realm: AuthRealm,
 ) => {
-  issueAccessToken(user, reply, realm);
   if (!request.cookies[CSRF_COOKIE]) issueCsrfToken(reply);
-  await issueRefreshToken(user, request, reply, realm);
+  const familyId = await issueRefreshToken(user, request, reply, realm);
+  issueAccessToken(user, reply, realm, familyId);
   return {
     success: true,
     data: toSafeUser(user),

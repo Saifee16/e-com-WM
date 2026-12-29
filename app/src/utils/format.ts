@@ -1,3 +1,6 @@
+export const formatStorage = (value?: string) =>
+  value?.trim().replace(/^(\d+)\s*(?:gb)?$/i, '$1 GB');
+
 // Format price in PKR
 export const formatPrice = (price: number): string => {
   return new Intl.NumberFormat('en-PK', {

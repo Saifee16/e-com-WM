@@ -1,3 +1,4 @@
+import { PageNav } from './PageNav';
 import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -82,6 +83,8 @@ const getStatusColor = (status: string) => {
 };
 
 const AdminOrders = () => {
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const { showToast } = useToast();
   const [orders, setOrders] = useState<AdminOrderRow[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -99,9 +102,12 @@ const AdminOrders = () => {
       try {
         setIsLoading(true);
         setError(null);
-        const response = await ordersAPI.getAllOrders();
+        const response = await ordersAPI.getAllOrders({
+          page, search: searchQuery.trim(), ...(statusFilter === 'all' ? {} : { status: statusFilter.toUpperCase() }),
+        });
 
         if (isActive) {
+          setHasMore(!!response.data.meta?.hasMore);
           setOrders(response.data.data.map(mapOrderToRow));
         }
       } catch (loadError) {
@@ -120,18 +126,9 @@ const AdminOrders = () => {
     return () => {
       isActive = false;
     };
-  }, [reloadVersion]);
+  }, [reloadVersion, page, searchQuery, statusFilter]);
 
-  const filteredOrders = orders.filter((order) => {
-    const normalizedSearch = searchQuery.trim().toLowerCase();
-    const matchesSearch =
-      normalizedSearch.length === 0 ||
-      order.orderNumber.toLowerCase().includes(normalizedSearch) ||
-      order.customer.toLowerCase().includes(normalizedSearch) ||
-      order.email.toLowerCase().includes(normalizedSearch);
-    const matchesStatus = statusFilter === 'all' || order.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const filteredOrders = orders.filter((order) => statusFilter === 'all' || order.status === statusFilter);
 
   const updateOrderStatus = async (orderId: string, newStatus: AdminOrderStatus) => {
     const currentOrder = orders.find((order) => order._id === orderId);
@@ -155,20 +152,20 @@ const AdminOrders = () => {
     <div>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
         <h2 className="text-2xl font-bold text-gray-900">Orders</h2>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
+              onChange={(event) => { setPage(1); setSearchQuery(event.target.value); }}
               placeholder="Search orders..."
               className="pl-10 pr-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
           <select
             value={statusFilter}
-            onChange={(event) => setStatusFilter(event.target.value)}
+            onChange={(event) => { setPage(1); setStatusFilter(event.target.value); }}
             className="px-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
           >
             <option value="all">All Status</option>
@@ -181,6 +178,7 @@ const AdminOrders = () => {
         </div>
       </div>
 
+      <PageNav page={page} hasMore={hasMore} onChange={setPage} />
       {isLoading ? (
         <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center">
           <LoaderCircle className="w-10 h-10 text-blue-600 animate-spin mx-auto mb-4" />

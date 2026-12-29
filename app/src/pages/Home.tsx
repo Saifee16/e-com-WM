@@ -1,3 +1,4 @@
+import { formatStorage } from '../utils/format';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -193,8 +194,10 @@ const Home = () => {
   const orderedBrands = prioritizeBrands(displayedBrands).slice(0, 8);
   const reviewCards = reviews?.reviews.filter((review) => review.text.trim()).slice(0, 3) ?? [];
   const reviewsUrl = reviews?.googleMapsUri ?? SHOP_MAPS_URL;
-  const heroProduct = featuredProducts[0];
-  const remainingFeaturedProducts = featuredProducts.slice(1, 5);
+  const heroProduct = featuredProducts.find((product) =>
+    product.countInStock > 0 && product.price > 0 && product.images.some(Boolean)
+    && !/^iphone duo$/i.test(product.name.trim()));
+  const remainingFeaturedProducts = featuredProducts.filter((item) => item !== heroProduct).slice(0, 4);
 
   return (
     <div className="min-h-[100dvh] overflow-x-hidden bg-[#f5f8fc] text-slate-950">
@@ -485,7 +488,7 @@ const FeaturedHeroProduct = ({
     : null;
   const productMeta = [
     product.brand,
-    product.specifications.storage,
+    formatStorage(product.specifications.storage),
     conditionLabels[product.condition],
     product.ptaApproved ? 'PTA approved' : 'Non-PTA',
   ].filter(Boolean);

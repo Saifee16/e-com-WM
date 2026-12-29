@@ -75,6 +75,7 @@ export interface GoogleBusinessReviews {
 }
 
 interface ApiSuccess<T> {
+  meta?: { hasMore?: boolean };
   success: true;
   data: T;
 }
@@ -487,15 +488,15 @@ export const adminAPI = {
   getSalesReport: (params?: JsonObject) => adminApi.get('/sales-report', { params }),
   getTopProducts: (params?: JsonObject) => adminApi.get('/top-products', { params }),
   getTopCustomers: (params?: JsonObject) => adminApi.get('/top-customers', { params }),
-  getUsers: (params?: { search?: string }) => adminApi.get<ApiSuccess<AdminUser[]>>('/users', { params }),
+  getUsers: (params?: { search?: string; page?: number }) => adminApi.get<ApiSuccess<AdminUser[]>>('/users', { params }),
   updateUser: (id: string, data: Partial<Omit<Pick<AdminUser, 'firstName' | 'lastName' | 'email' | 'phone'>, 'phone'>> & { phone?: string | null }) =>
     adminApi.patch<ApiSuccess<AdminUser>>(`/users/${id}`, data),
   getContactMessages: (params?: JsonObject) => adminApi.get('/contact-messages', { params }),
   updateContactMessage: (id: string, status: string) => adminApi.patch(`/contact-messages/${id}`, { status }),
-  getReturns: () => adminApi.get('/orders/returns'),
+  getReturns: (params?: JsonObject) => adminApi.get('/orders/returns', { params }),
   resolveReturn: (id: string, data: { status: 'APPROVED' | 'REJECTED'; resolutionNote: string; manualRefundCompleted?: true }) =>
     adminApi.patch(`/orders/returns/${id}`, data),
-  getAdminAccounts: (params?: { search?: string }) => adminApi.get<ApiSuccess<AdminAccount[]>>('/account-management', { params }),
+  getAdminAccounts: (params?: { search?: string; page?: number }) => adminApi.get<ApiSuccess<AdminAccount[]>>('/account-management', { params }),
   createAdminAccount: (data: {
     firstName: string;
     lastName: string;
@@ -504,7 +505,7 @@ export const adminAPI = {
     role: AdminAccount['role'];
     password: string;
     requirePasswordChange: boolean;
-  }) => adminApi.post<ApiSuccess<AdminAccount>>('/account-management', data),
+  }) => adminApi.post<ApiSuccess<AdminAccount>>('/account-management', data, { timeout: 30_000 }),
   updateAdminAccount: (id: string, data: Partial<Omit<Pick<AdminAccount, 'firstName' | 'lastName' | 'email' | 'role' | 'status'>, 'phone'>> & { phone?: string | null }) =>
     adminApi.patch<ApiSuccess<AdminAccount>>(`/account-management/${id}`, data),
   resetAdminAccountPassword: (id: string, data: { password: string; requirePasswordChange: boolean }) =>

@@ -21,7 +21,7 @@ vi.mock('../contexts/CartContext', () => ({
   useCart: () => ({
     items: checkoutState.emptyCart ? [] : [{ product: 'product-1', variantId: 'variant-1', name: 'Guest phone', image: 'https://example.com/phone.jpg', price: checkoutState.subtotal, quantity: 1 }],
     totals: { subtotal: checkoutState.subtotal, shipping: 300, total: checkoutState.subtotal + 300, tax: 10_000, discount: 0, freeShipping: checkoutState.freeShipping },
-    clearCart: vi.fn(),
+    refreshCart: vi.fn().mockResolvedValue(undefined),
   }),
 }));
 vi.mock('../contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));

@@ -45,11 +45,12 @@ export const issueRefreshToken = async (
   realm: AuthRealm,
 ) => {
   const rawToken = newToken();
+  const familyId = randomUUID();
   await prisma.refreshToken.create({
     data: {
       userId: user.id,
       tokenHash: tokenHash(rawToken),
-      familyId: randomUUID(),
+      familyId,
       realm: realmValue(realm),
       expiresAt: expiresAt(),
       createdByIp: request.ip,
@@ -57,13 +58,14 @@ export const issueRefreshToken = async (
     },
   });
   setRefreshCookie(reply, realm, rawToken);
+  return familyId;
 };
 
 export const rotateRefreshToken = async (
   request: FastifyRequest,
   reply: FastifyReply,
   realm: AuthRealm,
-): Promise<User | null> => {
+): Promise<(User & { familyId: string }) | null> => {
   const cookie = refreshCookie(realm);
   const rawToken = request.cookies[cookie.name];
   if (!rawToken) return null;
@@ -101,7 +103,7 @@ export const rotateRefreshToken = async (
       where: { id: current.id },
       data: { revokedAt: new Date(), revokedReason: 'ROTATED', replacedByTokenId: replacement.id },
     });
-    return { user: current.user, replacementRaw };
+    return { user: { ...current.user, familyId: current.familyId }, replacementRaw };
   }, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
     if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'P2034') return null;
     throw error;
@@ -123,8 +125,8 @@ export const revokeRefreshFamily = async (request: FastifyRequest, realm: AuthRe
   });
 };
 
-export const revokeAllUserRefreshTokens = (userId: string, reason: string) =>
-  prisma.refreshToken.updateMany({
+export const revokeAllUserRefreshTokens = (userId: string, reason: string, db: Pick<typeof prisma, "refreshToken"> = prisma) =>
+  db.refreshToken.updateMany({
     where: { userId, revokedAt: null },
     data: { revokedAt: new Date(), revokedReason: reason },
   });
