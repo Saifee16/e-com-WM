@@ -163,7 +163,7 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
       clearAuthSession(reply, 'admin');
       return fail(reply, 401, { code: 'INVALID_REFRESH_TOKEN', message: 'Session expired' });
     }
-    issueAccessToken(user, reply, 'admin');
+    issueAccessToken(user, reply, 'admin', user.familyId);
     return ok(reply, toSafeUser(user));
   });
 
@@ -202,7 +202,7 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
           after: { accountId: currentUser.id, passwordChanged: true, mustChangePassword: false },
         },
       });
-      return ok(reply, toSafeUser(updated));
+      return reply.send(await issueAuthSession(updated, request, reply, 'admin'));
     });
   });
 

@@ -107,6 +107,11 @@ describe('Super Admin account management', () => {
     expect(changedByManagedUser.statusCode).toBe(200);
     expect(changedByManagedUser.json().data).toMatchObject({ mustChangePassword: false });
 
+    const rotated = cookieValue(changedByManagedUser.headers['set-cookie'], 'adminAccessToken');
+    const profile = (cookie: string) => app.inject({ method: 'GET', url: '/api/admin/auth/me', headers: { cookie } });
+    expect((await profile(managedCookie)).statusCode).toBe(401);
+    expect((await profile(rotated)).statusCode).toBe(200);
+
     const reset = await app.inject({
       method: 'POST',
       url: `/api/admin/account-management/${managedUserId}/password`,
@@ -114,6 +119,7 @@ describe('Super Admin account management', () => {
       payload: { password: 'ReplacedStrong123!', requirePasswordChange: false },
     });
     expect(reset.statusCode).toBe(200);
+    expect((await profile(rotated)).statusCode).toBe(401);
     expect(reset.json().data).not.toHaveProperty('passwordHash');
     expect((await app.inject({ method: 'POST', url: '/api/admin/auth/login', payload: { email: managedEmail, password: managedPassword } })).statusCode).toBe(401);
     expect((await app.inject({ method: 'POST', url: '/api/admin/auth/login', payload: { email: managedEmail, password: 'ReplacedStrong123!' } })).statusCode).toBe(200);

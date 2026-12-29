@@ -10,6 +10,7 @@ const AdminLogin = () => {
   const { isAdminAuthenticated, adminLogin } = useAdminAuth();
   const { showToast } = useToast();
   const [email, setEmail] = useState('');
+  const [visible, setVisible] = useState(false);
   const [password, setPassword] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -53,7 +54,7 @@ const AdminLogin = () => {
               <input
                 id="admin-email"
                 name="email"
-                type="email"
+                type="email" autoComplete="username"
                 required
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
@@ -69,7 +70,8 @@ const AdminLogin = () => {
               <input
                 id="admin-password"
                 name="password"
-                type="password"
+                type={visible ? 'text' : 'password'}
+                autoComplete="current-password"
                 required
                 value={password}
                 onChange={(event) => setPassword(event.target.value)}
@@ -85,6 +87,8 @@ const AdminLogin = () => {
           >
             {isSubmitting ? 'Signing in...' : 'Sign in to Admin'}
           </button>
+          <button type="button" className="text-sm font-medium text-blue-700" onClick={() => setVisible(!visible)}>{visible ? 'Hide password' : 'Show password'}</button>
+          <p className="text-sm text-slate-600">Locked out? Contact the store owner for an account reset.</p>
         </form>
       </motion.div>
     </div>

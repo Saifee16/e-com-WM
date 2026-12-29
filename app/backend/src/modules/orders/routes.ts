@@ -1,3 +1,4 @@
+import { adminPage, adminWindow } from '../../utils/admin-page.js';
 import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
 import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -610,27 +611,43 @@ export const adminOrderRoutes: FastifyPluginAsync = async (app) => {
     });
   });
 
-  app.get('/', async (_request, reply) => {
+  app.get('/', async (request, reply) => {
+    const { page, search, status } = z.object({
+      page: adminPage,
+      search: z.string().trim().max(320).optional(),
+      status: z.enum(['PENDING', 'CONFIRMED', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED']).optional(),
+    }).parse(request.query);
+    const match = { contains: search ?? '', mode: 'insensitive' as const };
     const orders = await prisma.order.findMany({
+      where: {
+        ...(status ? { status } : {}),
+        ...(search ? { OR: [
+          { orderNumber: match }, { guestEmail: match }, { user: { email: match } },
+          { user: { firstName: match } }, { user: { lastName: match } },
+          ...['firstName', 'lastName', 'email'].map((key) => ({
+            shippingAddressSnapshot: { path: [key], string_contains: search, mode: 'insensitive' as const },
+          })),
+        ] } : {}),
+      },
       include: orderInclude,
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      ...adminWindow(page, status === 'PENDING'),
     });
 
-    return ok(reply, orders.map(mapOrder));
+    return ok(reply, orders.slice(0, 100).map(mapOrder), undefined, { hasMore: orders.length > 100 });
   });
 
-  app.get('/returns', async (_request, reply) => {
+  app.get('/returns', async (request, reply) => {
+    const { page, pending } = z.object({ page: adminPage, pending: z.literal('true').optional() }).parse(request.query);
     const requests = await prisma.returnRequest.findMany({
       include: {
         order: true,
         user: { select: { firstName: true, lastName: true, email: true } },
         resolvedBy: { select: { firstName: true, lastName: true } },
       },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      ...(pending ? { where: { status: 'PENDING' as const } } : {}),
+      ...adminWindow(page, !!pending),
     });
-    return ok(reply, requests.map((item) => ({
+    return ok(reply, requests.slice(0, 100).map((item) => ({
       id: item.id,
       orderId: item.orderId,
       orderNumber: item.order.orderNumber,
@@ -643,7 +660,7 @@ export const adminOrderRoutes: FastifyPluginAsync = async (app) => {
       resolutionNote: item.resolutionNote ?? undefined,
       refundConfirmedAt: item.refundConfirmedAt?.toISOString(),
       createdAt: item.createdAt.toISOString(),
-    })));
+    })), undefined, { hasMore: requests.length > 100 });
   });
 
   app.patch('/returns/:id', async (request, reply) => {

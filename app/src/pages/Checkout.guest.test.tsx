@@ -12,6 +12,7 @@ vi.mock('framer-motion', () => {
   return { motion: new Proxy({}, { get: () => Motion }) };
 });
 
+const checkoutMocks = vi.hoisted(() => ({ createOrder: vi.fn(), refreshCart: vi.fn(), showToast: vi.fn() }));
 const checkoutState = vi.hoisted(() => ({ subtotal: 50_000, freeShipping: false, emptyCart: false }));
 
 vi.mock('../contexts/AuthContext', () => ({
@@ -21,11 +22,11 @@ vi.mock('../contexts/CartContext', () => ({
   useCart: () => ({
     items: checkoutState.emptyCart ? [] : [{ product: 'product-1', variantId: 'variant-1', name: 'Guest phone', image: 'https://example.com/phone.jpg', price: checkoutState.subtotal, quantity: 1 }],
     totals: { subtotal: checkoutState.subtotal, shipping: 300, total: checkoutState.subtotal + 300, tax: 10_000, discount: 0, freeShipping: checkoutState.freeShipping },
-    clearCart: vi.fn(),
+    refreshCart: checkoutMocks.refreshCart,
   }),
 }));
-vi.mock('../contexts/ToastContext', () => ({ useToast: () => ({ showToast: vi.fn() }) }));
-vi.mock('../services/api', () => ({ ordersAPI: { createOrder: vi.fn() } }));
+vi.mock('../contexts/ToastContext', () => ({ useToast: () => ({ showToast: checkoutMocks.showToast }) }));
+vi.mock('../services/api', () => ({ ordersAPI: { createOrder: checkoutMocks.createOrder } }));
 
 import { NATIONWIDE_ORDER_NOTICE } from '../config/order-policy';
 import { formatPrice } from '../utils/format';
@@ -62,6 +63,18 @@ describe('guest checkout', () => {
     expect(screen.getByText('Cash on Delivery')).toBeInTheDocument();
     expect(screen.getByText(NATIONWIDE_ORDER_NOTICE)).toBeInTheDocument();
     expect(screen.queryByText('Pay the courier when your order arrives.')).not.toBeInTheDocument();
+  });
+
+  it('keeps the receipt visible when the post-order cart refresh fails', async () => {
+    checkoutMocks.createOrder.mockResolvedValueOnce({ data: { data: { orderNumber: 'WM-123' } } });
+    checkoutMocks.refreshCart.mockImplementationOnce((onFailure) => onFailure());
+    render(<MemoryRouter initialEntries={['/checkout']}><Checkout /></MemoryRouter>);
+    fillShippingInfo('Hyderabad');
+    fireEvent.submit(screen.getByRole('button', { name: 'Continue to Payment' }).closest('form')!);
+    fireEvent.submit(screen.getByRole('button', { name: /Place Order/ }).closest('form')!);
+    expect(await screen.findByText('Order Confirmed!')).toBeInTheDocument();
+    expect(checkoutMocks.createOrder).toHaveBeenCalledOnce();
+    expect(checkoutMocks.showToast).toHaveBeenCalledWith(expect.stringContaining('Order placed.'), 'error');
   });
 
   it('keeps the Hyderabad local checkout path available', () => {

@@ -1,9 +1,11 @@
+import { adminPage, adminWindow } from '../../utils/admin-page.js';
 import type { FastifyPluginAsync } from 'fastify';
+import { Prisma } from '@prisma/client';
 import argon2 from 'argon2';
 import { z } from 'zod';
 import { prisma } from '../../db/prisma.js';
 import { fail, ok } from '../../utils/responses.js';
-import { requireChangedAdminPassword, authenticateSuperAdmin } from '../auth/session.js';
+import { requireChangedAdminPassword, requireSuperAdminRole } from '../auth/session.js';
 import { revokeAllUserRefreshTokens } from '../auth/refresh.js';
 import { env } from '../../config/env.js';
 
@@ -102,7 +104,7 @@ const managedAdminCreateSchema = z.object({
   phone: z.string().trim().max(40).nullable().optional(),
   role: z.enum(['ADMIN', 'SUPER_ADMIN']).default('ADMIN'),
   password: strongPasswordSchema,
-  requirePasswordChange: z.boolean().default(false),
+  requirePasswordChange: z.boolean().default(true),
 });
 
 const managedAdminUpdateSchema = z.object({
@@ -116,10 +118,10 @@ const managedAdminUpdateSchema = z.object({
 
 const managedAdminPasswordSchema = z.object({
   password: strongPasswordSchema,
-  requirePasswordChange: z.boolean().default(false),
+  requirePasswordChange: z.boolean().default(true),
 });
 
-const accountManagementQuerySchema = z.object({ search: z.string().trim().max(200).optional() });
+const accountManagementQuerySchema = z.object({ page: adminPage, search: z.string().trim().max(320).optional() });
 
 const finalActiveSuperAdminError = (reply: Parameters<typeof fail>[0]) =>
   fail(reply, 409, {
@@ -139,7 +141,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.addHook('preHandler', requireChangedAdminPassword);
 
   app.get('/users', async (request, reply) => {
-    const query = z.object({ search: z.string().trim().max(200).optional() }).parse(request.query);
+    const query = z.object({ page: adminPage, search: z.string().trim().max(320).optional() }).parse(request.query);
       const users = await prisma.user.findMany({
       where: {
         role: 'CUSTOMER',
@@ -147,6 +149,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
         ...(query.search
           ? {
               OR: [
+                ...(z.string().uuid().safeParse(query.search).success ? [{ id: query.search }] : []),
                 { firstName: { contains: query.search, mode: 'insensitive' } },
                 { lastName: { contains: query.search, mode: 'insensitive' } },
                 { email: { contains: query.search, mode: 'insensitive' } },
@@ -155,10 +158,9 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
           : {}),
       },
       include: { _count: { select: { orders: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 250,
+      ...adminWindow(query.page),
     });
-    return ok(reply, users.map(mapAdminUser));
+    return ok(reply, users.slice(0, 100).map(mapAdminUser), undefined, { hasMore: users.length > 100 });
   });
 
   app.patch('/users/:id', async (request, reply) => {
@@ -203,7 +205,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   });
 
   await app.register(async (superAdminApp) => {
-    superAdminApp.addHook('preHandler', authenticateSuperAdmin);
+    superAdminApp.addHook('preHandler', requireSuperAdminRole);
 
     superAdminApp.get('/account-management', async (request, reply) => {
       const query = accountManagementQuerySchema.parse(request.query);
@@ -221,11 +223,10 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
               }
             : {}),
         },
-        orderBy: { createdAt: 'desc' },
-        take: 250,
+        ...adminWindow(query.page),
       });
 
-      return ok(reply, accounts.map(mapManagedAdmin));
+      return ok(reply, accounts.slice(0, 100).map(mapManagedAdmin), undefined, { hasMore: accounts.length > 100 });
     });
 
     superAdminApp.post('/account-management', async (request, reply) => {
@@ -233,125 +234,157 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
       const policyError = creationPolicyError(reply, body.role);
       if (policyError) return policyError;
 
-      const existing = await prisma.user.findUnique({ where: { email: body.email }, select: { id: true } });
-      if (existing) return fail(reply, 409, { code: 'EMAIL_ALREADY_REGISTERED', message: 'Email is already registered' });
-
+      const start = performance.now();
       const passwordHash = await argon2.hash(body.password);
-      const created = await prisma.user.create({
-        data: {
-          firstName: body.firstName,
-          lastName: body.lastName,
-          email: body.email,
-          ...(body.phone ? { phone: body.phone } : {}),
-          passwordHash,
-          role: body.role,
-          status: 'ACTIVE',
-          mustChangePassword: body.requirePasswordChange,
-        },
-      });
-      const safeAccount = mapManagedAdmin(created);
-      await prisma.auditLog.create({
-        data: {
-          actorUserId: request.authUser!.id,
-          action: 'CREATE',
-          entityType: 'AdminAccount',
-          entityId: created.id,
-          after: safeAccount,
-        },
-      });
-
-      return ok(reply.status(201), safeAccount);
+      const hashed = performance.now();
+      try {
+        // The unique email constraint arbitrates concurrent submissions.
+        const account = await prisma.$transaction(async (tx) => {
+          const created = await tx.user.create({
+            data: {
+              firstName: body.firstName,
+              lastName: body.lastName,
+              email: body.email,
+              ...(body.phone ? { phone: body.phone } : {}),
+              passwordHash,
+              role: body.role,
+              status: 'ACTIVE',
+              mustChangePassword: body.requirePasswordChange,
+            },
+          });
+          const safeAccount = mapManagedAdmin(created);
+          await tx.auditLog.create({
+            data: {
+              actorUserId: request.authUser!.id,
+              action: 'CREATE',
+              entityType: 'AdminAccount',
+              entityId: created.id,
+              after: safeAccount,
+            },
+          });
+          return safeAccount;
+        });
+        return ok(reply.status(201), account);
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002'
+          && Array.isArray(error.meta?.target) && error.meta.target.includes('email')) {
+          return fail(reply, 409, { code: 'EMAIL_ALREADY_REGISTERED', message: 'Email is already registered' });
+        }
+        throw error;
+      } finally {
+        request.log.info({
+          hashMs: Math.round(hashed - start),
+          transactionMs: Math.round(performance.now() - hashed),
+        }, 'Admin creation timings');
+      }
     });
 
     superAdminApp.patch('/account-management/:id', async (request, reply) => {
       const params = z.object({ id: z.string().uuid() }).parse(request.params);
       const body = managedAdminUpdateSchema.parse(request.body);
-      const existing = await prisma.user.findFirst({
-        where: { id: params.id, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, deletedAt: null },
-      });
-      if (!existing) return fail(reply, 404, { code: 'ADMIN_ACCOUNT_NOT_FOUND', message: 'Admin account not found' });
-
-      const isSelf = existing.id === request.authUser!.id;
-      const policyError = body.role ? creationPolicyError(reply, body.role) : null;
-      if (policyError && body.role !== existing.role) return policyError;
-
-      const removesLastActiveSuperAdmin =
-        existing.role === 'SUPER_ADMIN'
-        && existing.status === 'ACTIVE'
-        && ((body.role !== undefined && body.role !== 'SUPER_ADMIN')
-          || (body.status !== undefined && body.status !== 'ACTIVE'));
-      if (removesLastActiveSuperAdmin) {
-        const activeSuperAdmins = await prisma.user.count({
-          where: { role: 'SUPER_ADMIN', status: 'ACTIVE', deletedAt: null },
+      const send = await prisma.$transaction(async (tx) => {
+        const existing = await tx.user.findFirst({
+          where: { id: params.id, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, deletedAt: null },
         });
-        if (activeSuperAdmins <= 1) return finalActiveSuperAdminError(reply);
-      }
+        if (!existing) return () => fail(reply, 404, { code: 'ADMIN_ACCOUNT_NOT_FOUND', message: 'Admin account not found' });
 
-      if (isSelf && (body.role !== undefined || body.status !== undefined)) {
-        return fail(reply, 403, {
-          code: 'SELF_PRIVILEGE_CHANGE_FORBIDDEN',
-          message: 'Use a different Super Admin to change your role or account status',
+        const isSelf = existing.id === request.authUser!.id;
+        if (body.role === 'SUPER_ADMIN' && body.role !== existing.role && !env.ALLOW_SUPER_ADMIN_CREATION) {
+          return () => creationPolicyError(reply, 'SUPER_ADMIN');
+        }
+
+        const removesLastActiveSuperAdmin =
+          existing.role === 'SUPER_ADMIN'
+          && existing.status === 'ACTIVE'
+          && ((body.role !== undefined && body.role !== 'SUPER_ADMIN')
+            || (body.status !== undefined && body.status !== 'ACTIVE'));
+        if (removesLastActiveSuperAdmin) {
+          const activeSuperAdmins = await tx.user.count({
+            where: { role: 'SUPER_ADMIN', status: 'ACTIVE', deletedAt: null },
+          });
+          if (activeSuperAdmins <= 1) return () => finalActiveSuperAdminError(reply);
+        }
+
+        if (isSelf && (body.role !== undefined || body.status !== undefined)) {
+          return () => fail(reply, 403, {
+            code: 'SELF_PRIVILEGE_CHANGE_FORBIDDEN',
+            message: 'Use a different Super Admin to change your role or account status',
+          });
+        }
+
+        if (body.email && body.email !== existing.email) {
+          const emailInUse = await tx.user.findUnique({ where: { email: body.email }, select: { id: true } });
+          if (emailInUse) return () => fail(reply, 409, { code: 'EMAIL_ALREADY_REGISTERED', message: 'Email is already registered' });
+        }
+
+        const updated = await tx.user.update({
+          where: { id: existing.id },
+          data: {
+            ...(body.firstName !== undefined ? { firstName: body.firstName } : {}),
+            ...(body.lastName !== undefined ? { lastName: body.lastName } : {}),
+            ...(body.email !== undefined ? { email: body.email } : {}),
+            ...(body.phone !== undefined ? { phone: body.phone } : {}),
+            ...(body.role !== undefined ? { role: body.role } : {}),
+            ...(body.status !== undefined ? { status: body.status } : {}),
+          },
         });
-      }
-
-      if (body.email && body.email !== existing.email) {
-        const emailInUse = await prisma.user.findUnique({ where: { email: body.email }, select: { id: true } });
-        if (emailInUse) return fail(reply, 409, { code: 'EMAIL_ALREADY_REGISTERED', message: 'Email is already registered' });
-      }
-
-      const updated = await prisma.user.update({
-        where: { id: existing.id },
-        data: {
-          ...(body.firstName !== undefined ? { firstName: body.firstName } : {}),
-          ...(body.lastName !== undefined ? { lastName: body.lastName } : {}),
-          ...(body.email !== undefined ? { email: body.email } : {}),
-          ...(body.phone !== undefined ? { phone: body.phone } : {}),
-          ...(body.role !== undefined ? { role: body.role } : {}),
-          ...(body.status !== undefined ? { status: body.status } : {}),
-        },
+        if (body.status === 'BLOCKED' || body.role === 'ADMIN' && existing.role === 'SUPER_ADMIN') {
+          await revokeAllUserRefreshTokens(existing.id, body.status === 'BLOCKED' ? 'ACCOUNT_SUSPENDED' : 'ROLE_CHANGED', tx);
+        }
+        const safeAccount = mapManagedAdmin(updated);
+        await tx.auditLog.create({
+          data: {
+            actorUserId: request.authUser!.id,
+            action: updated.role !== existing.role ? 'ROLE_CHANGE' : updated.status !== existing.status ? 'STATUS_CHANGE' : 'UPDATE',
+            entityType: 'AdminAccount',
+            entityId: updated.id,
+            before: mapManagedAdmin(existing),
+            after: safeAccount,
+          },
+        });
+        return () => ok(reply, safeAccount);
+      }, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          return () => fail(reply, 409, { code: 'ACCOUNT_CONFLICT', message: 'Account changed concurrently. Refresh and try again.' });
+        }
+        throw error;
       });
-      if (body.status === 'BLOCKED' || body.role === 'ADMIN' && existing.role === 'SUPER_ADMIN') {
-        await revokeAllUserRefreshTokens(existing.id, body.status === 'BLOCKED' ? 'ACCOUNT_SUSPENDED' : 'ROLE_CHANGED');
-      }
-      const safeAccount = mapManagedAdmin(updated);
-      await prisma.auditLog.create({
-        data: {
-          actorUserId: request.authUser!.id,
-          action: body.role !== undefined ? 'ROLE_CHANGE' : body.status !== undefined ? 'STATUS_CHANGE' : 'UPDATE',
-          entityType: 'AdminAccount',
-          entityId: updated.id,
-          before: mapManagedAdmin(existing),
-          after: safeAccount,
-        },
-      });
-      return ok(reply, safeAccount);
+      return send();
     });
 
     superAdminApp.post('/account-management/:id/password', async (request, reply) => {
       const params = z.object({ id: z.string().uuid() }).parse(request.params);
       const body = managedAdminPasswordSchema.parse(request.body);
-      const existing = await prisma.user.findFirst({
-        where: { id: params.id, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, deletedAt: null },
-      });
-      if (!existing) return fail(reply, 404, { code: 'ADMIN_ACCOUNT_NOT_FOUND', message: 'Admin account not found' });
-
       const passwordHash = await argon2.hash(body.password);
-      const updated = await prisma.user.update({
-        where: { id: existing.id },
-        data: { passwordHash, mustChangePassword: body.requirePasswordChange },
+      const send = await prisma.$transaction(async (tx) => {
+        const existing = await tx.user.findFirst({
+          where: { id: params.id, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, deletedAt: null },
+        });
+        if (!existing) return () => fail(reply, 404, { code: 'ADMIN_ACCOUNT_NOT_FOUND', message: 'Admin account not found' });
+
+        const updated = await tx.user.update({
+          where: { id: existing.id },
+          data: { passwordHash, mustChangePassword: body.requirePasswordChange },
+        });
+        await revokeAllUserRefreshTokens(existing.id, 'ADMIN_PASSWORD_RESET', tx);
+        const safeAccount = mapManagedAdmin(updated);
+        await tx.auditLog.create({
+          data: {
+            actorUserId: request.authUser!.id,
+            action: 'UPDATE',
+            entityType: 'AdminAccountPassword',
+            entityId: updated.id,
+            after: { accountId: updated.id, passwordReset: true, requirePasswordChange: updated.mustChangePassword },
+          },
+        });
+        return () => ok(reply, safeAccount);
+      }, { isolationLevel: 'Serializable' }).catch((error: unknown) => {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
+          return () => fail(reply, 409, { code: 'ACCOUNT_CONFLICT', message: 'Account changed concurrently. Refresh and try again.' });
+        }
+        throw error;
       });
-      await revokeAllUserRefreshTokens(existing.id, 'ADMIN_PASSWORD_RESET');
-      const safeAccount = mapManagedAdmin(updated);
-      await prisma.auditLog.create({
-        data: {
-          actorUserId: request.authUser!.id,
-          action: 'UPDATE',
-          entityType: 'AdminAccountPassword',
-          entityId: updated.id,
-          after: { accountId: updated.id, passwordReset: true, requirePasswordChange: updated.mustChangePassword },
-        },
-      });
-      return ok(reply, safeAccount);
+      return send();
     });
 
     superAdminApp.post('/account-management/:id/revoke-sessions', async (request, reply) => {
@@ -484,16 +517,16 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
   app.get('/contact-messages', async (request, reply) => {
     const query = z
       .object({
+        page: adminPage,
         status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
       })
       .parse(request.query);
     const messages = await prisma.contactMessage.findMany({
       where: query.status ? { status: query.status } : {},
-      orderBy: { createdAt: 'desc' },
-      take: 100,
+      ...adminWindow(query.page),
     });
 
-    return ok(reply, messages.map(mapContactMessage));
+    return ok(reply, messages.slice(0, 100).map(mapContactMessage), undefined, { hasMore: messages.length > 100 });
   });
 
   app.patch('/contact-messages/:id', async (request, reply) => {

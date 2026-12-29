@@ -1,3 +1,4 @@
+import { formatStorage } from '../../utils/format';
 import { Link } from 'react-router-dom';
 import { ShoppingCart, Smartphone, Zap } from 'lucide-react';
 import type { Product } from '../../types';
@@ -149,7 +150,7 @@ const StorefrontProductCard = ({
         />
 
         <div className={stretch ? 'mt-auto pt-1.5' : 'pt-1.5'}>
-          <PriceBlock product={product} discount={null} />
+          <div className="min-h-12"><PriceBlock product={product} discount={null} /></div>
 
           {isOutOfStock ? (
             <p className="mt-2 border-t border-slate-100 pt-2 text-xs font-semibold text-slate-500">
@@ -238,7 +239,7 @@ const ProductMeta = ({
       <>
         <span className="h-3 w-px bg-slate-200" aria-hidden="true" />
         <span className="text-slate-600">
-          {product.specifications.storage}
+          {formatStorage(product.specifications.storage)}
         </span>
       </>
     )}

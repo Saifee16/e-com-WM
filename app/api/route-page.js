@@ -332,11 +332,9 @@ async function renderPage(request, response) {
     return;
   }
 
-  const shellResponse = await fetch(`${SITE_URL}/index.html`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' });
-  if (!shellResponse.ok) {
-    response.status(502).send('Route page unavailable');
-    return;
-  }
+  const shellRequest = fetch(`${SITE_URL}/index.html`, { signal: AbortSignal.timeout(10_000), cache: 'no-store' });
+  // Early route errors can finish before the shell request settles.
+  shellRequest.catch(() => undefined);
 
   let metadata;
   if (route === 'app') {
@@ -413,7 +411,11 @@ async function renderPage(request, response) {
       metadata = {
         ...buildLandingMetadata(landing, pathname),
         ...(hasAdditionalQuery(request, requestUrl, reservedKeys) || !eligible ? { robots: 'noindex,follow' } : {}),
-        fallbackHtml: renderFallbackContent(landing.h1, landing.intro, DEFAULT_FALLBACK_LINKS),
+        fallbackHtml: renderFallbackContent(landing.h1, landing.intro, [
+          ...DEFAULT_FALLBACK_LINKS,
+          ...products.filter((item) => item.name && /^[a-z0-9-]+$/i.test(item.slug || '')).slice(0, 12)
+            .map((item) => ({ href: '/products/' + item.slug, label: item.name })),
+        ]),
       };
     } else {
       const categoriesResponse = await fetch(PRODUCT_API_BASE_URL + '/api/products/categories', {
@@ -445,6 +447,11 @@ async function renderPage(request, response) {
     }
   }
 
+  const shellResponse = await shellRequest;
+  if (!shellResponse.ok) {
+    response.status(502).send('Route page unavailable');
+    return;
+  }
   let renderedShell;
   try {
     renderedShell = renderMetadataShell(await shellResponse.text(), metadata);

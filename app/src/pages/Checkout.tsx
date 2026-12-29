@@ -23,7 +23,7 @@ import {
 
 const Checkout = () => {
   const navigate = useNavigate();
-  const { items, totals, clearCart } = useCart();
+  const { items, totals, refreshCart } = useCart();
   const { user } = useAuth();
   const { showToast } = useToast();
   const idempotencyKey = useRef(crypto.randomUUID());
@@ -75,7 +75,7 @@ const Checkout = () => {
       );
       setOrderNumber(response.data.data.orderNumber);
       setOrderComplete(true);
-      await clearCart();
+      void refreshCart(() => showToast('Order placed. Refresh the cart to see current items.', 'error'));
     } catch (error: unknown) {
       showToast(getApiErrorMessage(error, 'Unable to place the order. Please try again.'), 'error');
     }

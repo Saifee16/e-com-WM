@@ -1,3 +1,4 @@
+import { PageNav } from './PageNav';
 import { useEffect, useState } from 'react';
 import { AlertCircle, Edit2, LoaderCircle, Search, Shield, User as UserIcon, X } from 'lucide-react';
 import { adminAPI } from '../../services/api';
@@ -16,6 +17,8 @@ const formFor = (user: AdminUser): UserForm => ({
 });
 
 const AdminUsers = () => {
+  const [page, setPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
   const { showToast } = useToast();
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -32,22 +35,22 @@ const AdminUsers = () => {
       try {
         setIsLoading(true);
         setError(null);
-        const response = await adminAPI.getUsers();
-        if (active) setUsers(response.data.data);
+        const response = await adminAPI.getUsers({ page, search: searchQuery.trim() });
+        if (active) {
+          setUsers(response.data.data);
+          setHasMore(!!response.data.meta?.hasMore);
+        }
       } catch (loadError) {
         if (active) setError(getApiErrorMessage(loadError, 'Unable to load users.'));
       } finally {
         if (active) setIsLoading(false);
       }
     };
-    void loadUsers();
-    return () => { active = false; };
-  }, [reloadVersion]);
+    const timer = window.setTimeout(() => void loadUsers(), searchQuery ? 250 : 0);
+    return () => { window.clearTimeout(timer); active = false; };
+  }, [reloadVersion, page, searchQuery]);
 
-  const filteredUsers = users.filter((user) => {
-    const query = searchQuery.trim().toLowerCase();
-    return !query || [user.firstName, user.lastName, user.email, user.id].some((value) => value.toLowerCase().includes(query));
-  });
+  const filteredUsers = users;
 
   const openEditor = (user: AdminUser) => {
     setEditingUser(user);
@@ -89,16 +92,17 @@ const AdminUsers = () => {
         </div>
         <div className="relative">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
-          <input value={searchQuery} onChange={(event) => setSearchQuery(event.target.value)} placeholder="Search name, email, or ID..." className="pl-10 pr-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
+          <input value={searchQuery} onChange={(event) => { setPage(1); setSearchQuery(event.target.value); }} placeholder="Search name, email, or ID..." className="pl-10 pr-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500" />
         </div>
       </div>
 
       <div className="grid sm:grid-cols-3 gap-4 mb-6">
-        <Stat label="Total Customers" value={users.length} color="text-gray-900" />
-        <Stat label="Active Customers" value={users.filter((user) => user.status === 'ACTIVE').length} color="text-blue-600" />
-        <Stat label="New This Month" value={newThisMonth} color="text-green-600" />
+        <Stat label="Customers on page" value={users.length} color="text-gray-900" />
+        <Stat label="Active on page" value={users.filter((user) => user.status === 'ACTIVE').length} color="text-blue-600" />
+        <Stat label="New this month on page" value={newThisMonth} color="text-green-600" />
       </div>
 
+      <PageNav page={page} hasMore={hasMore} onChange={setPage} />
       {isLoading ? (
         <Loading />
       ) : error ? (

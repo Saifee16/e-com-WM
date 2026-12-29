@@ -13,7 +13,7 @@ interface CartContextType {
   removeFromCart: (variantId: string) => Promise<void>;
   clearCart: () => Promise<void>;
   applyPromoCode: (code: string) => Promise<{ discount: number; discountRate: number }>;
-  refreshCart: () => Promise<void>;
+  refreshCart: (onFailure?: () => void) => Promise<void>;
 }
 
 const CartContext = createContext<CartContextType | undefined>(undefined);
@@ -75,13 +75,14 @@ export const CartProvider: React.FC<CartProviderProps> = ({ children }) => {
     setTotals(payload.totals ?? defaultTotals);
   }, []);
 
-  const refreshCart = useCallback(async () => {
+  const refreshCart = useCallback(async (onFailure?: () => void) => {
     try {
       setIsLoading(true);
       const response = await cartAPI.getCart();
       hydrateCart(response.data.data);
     } catch (error) {
       console.error('Failed to fetch cart:', error);
+      onFailure?.();
     } finally {
       setIsLoading(false);
     }

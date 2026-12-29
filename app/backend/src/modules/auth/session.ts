@@ -63,13 +63,18 @@ const getUserForRealm = async (request: FastifyRequest, realm: AuthRealm) => {
 
   const payload = verifyAccessToken(token, realm);
 
-  if (!payload) {
+  if (!payload || (realm === 'admin' && !payload.familyId)) {
     return null;
   }
 
   return prisma.user.findFirst({
     where: {
       id: payload.sub,
+      ...(payload.familyId && realm === 'admin' ? {
+        refreshTokens: { some: {
+          familyId: payload.familyId, realm: 'ADMIN', revokedAt: null, expiresAt: { gt: new Date() },
+        } },
+      } : {}),
       status: 'ACTIVE',
       deletedAt: null,
     },
@@ -140,9 +145,8 @@ export const requireChangedAdminPassword = async (request: FastifyRequest, reply
   }
 };
 
-export const authenticateSuperAdmin = async (request: FastifyRequest, reply: FastifyReply) => {
-  await authenticateAdmin(request, reply);
-  if (reply.sent) return;
+// The parent admin hook already authenticated the user and checked password rotation.
+export const requireSuperAdminRole = async (request: FastifyRequest, reply: FastifyReply) => {
 
   if (request.authUser?.role !== 'SUPER_ADMIN') {
     return fail(reply, 403, {
