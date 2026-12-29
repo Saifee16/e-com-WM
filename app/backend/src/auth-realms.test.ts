@@ -100,6 +100,7 @@ describe('customer and admin auth realms', () => {
       role: 'ADMIN',
     };
 
+    prismaMocks.queryRaw.mockResolvedValue([]);
     prismaMocks.userFindFirst.mockImplementation(async (args: { where: Record<string, unknown> }) => {
       const where = args.where;
 

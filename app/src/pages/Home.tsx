@@ -195,8 +195,7 @@ const Home = () => {
   const reviewCards = reviews?.reviews.filter((review) => review.text.trim()).slice(0, 3) ?? [];
   const reviewsUrl = reviews?.googleMapsUri ?? SHOP_MAPS_URL;
   const heroProduct = featuredProducts.find((product) =>
-    product.countInStock > 0 && product.price > 0 && product.images.some(Boolean)
-    && !/^iphone duo$/i.test(product.name.trim()));
+    product.countInStock > 0 && product.price > 0 && product.images.some(Boolean));
   const remainingFeaturedProducts = featuredProducts.filter((item) => item !== heroProduct).slice(0, 4);
 
   return (

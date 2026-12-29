@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { getFactor, enroll, setupKey, verifyFactor } from './factors.js';
 import type { FastifyPluginAsync } from 'fastify';
 import argon2 from 'argon2';
 import { z } from 'zod';
@@ -18,6 +20,7 @@ import {
 const loginSchema = z.object({
   email: z.string().trim().email().transform(normalizeLoginIdentifier),
   password: z.string().min(1),
+  code: z.string().trim().max(32).optional(),
 });
 
 const strongPasswordSchema = z.string()
@@ -81,6 +84,13 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
+    const factor = await getFactor(user.id);
+    if (factor && !body.code) return fail(reply, 403, { code: 'MFA_REQUIRED', message: 'Enter your authenticator or recovery code.' });
+    if (factor && !await verifyFactor(user.id, factor, body.code!)) {
+      await loginAbuseStore.recordFailure('admin', body.email);
+      return fail(reply, 403, { code: 'MFA_INVALID', message: 'Invalid or already used code.' });
+    }
+
     await prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
@@ -118,6 +128,9 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
+    if (await getFactor(user.id)) {
+      return fail(reply, 403, { code: 'MFA_REQUIRED', message: 'Use password and authenticator sign-in.' });
+    }
     await prisma.user.update({
       where: { id: user.id },
       data: { lastLoginAt: new Date() },
@@ -152,6 +165,9 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
       });
     }
 
+    if (await getFactor(user.id)) {
+      return fail(reply, 403, { code: 'MFA_REQUIRED', message: 'Use password and authenticator sign-in.' });
+    }
     await prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } });
     return reply.send(await issueAuthSession(user, request, reply, 'admin'));
   });
@@ -167,8 +183,64 @@ export const adminAuthRoutes: FastifyPluginAsync = async (app) => {
     return ok(reply, toSafeUser(user));
   });
 
+  const limited = { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } };
+  app.post('/recover', limited, async (request, reply) => {
+    const body = z.object({
+      email: loginSchema.shape.email,
+      recovery: z.string().regex(/^[a-f0-9]{32}$/),
+      code: z.string().regex(/^\d{6}$/),
+      newPassword: strongPasswordSchema,
+    }).parse(request.body);
+    const user = await prisma.user.findFirst({ where: { email: body.email, status: 'ACTIVE', deletedAt: null, role: { in: ['ADMIN','SUPER_ADMIN'] } } });
+    const secret = user && await getFactor(user.id);
+    if (!user || !secret || !await verifyFactor(user.id, secret, body.code, body.recovery)) {
+      return fail(reply, 400, { code: 'RECOVERY_FAILED', message: 'Recovery failed. Use a fresh authenticator code and an unused recovery code.' });
+    }
+    const passwordHash = await argon2.hash(body.newPassword);
+    await prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id, passwordHash: user.passwordHash }, data: { passwordHash, mustChangePassword: false } });
+      await revokeAllUserRefreshTokens(user.id, 'ADMIN_RECOVERY', tx);
+      await tx.auditLog.create({ data: { actorUserId: user.id, action: 'UPDATE', entityType: 'AdminRecovery', entityId: user.id } });
+    });
+    return ok(reply, { changed: true });
+  });
+
+  app.post('/accept', limited, async (request, reply) => {
+    const body = z.object({ token: z.string().length(43), newPassword: strongPasswordSchema }).parse(request.body);
+    const tokenHash = createHash('sha256').update('invite:' + body.token).digest('hex');
+    const invite = await prisma.passwordResetToken.findUnique({ where: { tokenHash }, include: { user: true } });
+    if (!invite || invite.consumedAt || invite.expiresAt <= new Date() || invite.user.role !== 'ADMIN'
+      || invite.user.deletedAt || invite.user.status !== 'ACTIVE' || !invite.user.mustChangePassword || invite.user.lastLoginAt) {
+      return fail(reply, 400, { code: 'INVALID_INVITE', message: 'Invitation invalid or expired.' });
+    }
+    const passwordHash = await argon2.hash(body.newPassword);
+    const accepted = await prisma.$transaction(async (tx) => {
+      const consumed = await tx.passwordResetToken.updateMany({ where: { id: invite.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
+      if (!consumed.count) return false;
+      await tx.user.update({ where: { id: invite.userId, role: 'ADMIN', status: 'ACTIVE', deletedAt: null, mustChangePassword: true, lastLoginAt: null, passwordHash: invite.user.passwordHash }, data: { passwordHash, mustChangePassword: false } });
+      await tx.auditLog.create({ data: { actorUserId: invite.userId, action: 'UPDATE', entityType: 'AdminInvitation', entityId: invite.userId } });
+      return true;
+    });
+    return accepted ? ok(reply, { accepted }) : fail(reply, 400, { code: 'INVALID_INVITE', message: 'Invitation already used.' });
+  });
+
   await app.register(async (protectedApp) => {
     protectedApp.addHook('preHandler', authenticateAdmin);
+
+    protectedApp.post('/mfa', limited, async (request, reply) => {
+      reply.header('Cache-Control', 'no-store');
+      const body = z.object({ password: z.string().min(1), secret: z.string().regex(/^[A-Z2-7]{32}$/).optional(), code: z.string().length(6).optional() }).parse(request.body);
+      const user = request.authUser!;
+      if (user.mustChangePassword || !await argon2.verify(user.passwordHash, body.password)) {
+        return fail(reply, 403, { code: 'AUTH_FAILED', message: 'Check your current password.' });
+      }
+      if (await getFactor(user.id)) return fail(reply, 409, { code: 'ENROLLED', message: 'Authenticator already enabled.' });
+      if (!body.secret || !body.code) return ok(reply, { secret: setupKey() });
+      const recovery = await enroll(user.id, body.secret, body.code);
+      if (!recovery) return fail(reply, 400, { code: 'INVALID_CODE', message: 'Check your authenticator code.' });
+      clearAuthSession(reply, 'admin');
+      return ok(reply, { recovery });
+    });
 
     protectedApp.get('/profile', async (request, reply) => {
       return ok(reply, toSafeUser(request.authUser!));

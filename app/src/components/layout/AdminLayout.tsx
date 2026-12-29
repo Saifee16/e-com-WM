@@ -1,3 +1,4 @@
+import Authenticator from '../../pages/admin/Authenticator';
 import { useState, type FormEvent } from 'react';
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 import {
@@ -82,6 +83,7 @@ const AdminLayout = () => {
               <span className="hidden text-sm text-slate-300 sm:inline">
                 Admin: {adminUser?.firstName} {adminUser?.lastName}
               </span>
+              {!adminUser?.mustChangePassword && <Authenticator />}
               <button
                 onClick={handleLogout}
                 className="flex items-center gap-2 text-red-300 transition-colors hover:text-red-200"

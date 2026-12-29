@@ -1,3 +1,4 @@
+import { ensureFactors } from './modules/admin/factors.js';
 import { buildApp } from './app.js';
 import { env } from './config/env.js';
 import { connectDatabase, disconnectDatabase } from './db/prisma.js';
@@ -6,6 +7,7 @@ const start = async () => {
   const app = await buildApp();
 
   await connectDatabase();
+  await ensureFactors();
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'Shutting down');

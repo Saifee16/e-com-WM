@@ -1,3 +1,4 @@
+import { TOTP } from 'otpauth';
 import argon2 from 'argon2';
 import type { FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -27,6 +28,7 @@ describe('Super Admin account management', () => {
   let adminUserId: string;
   let customerUserId: string;
   let managedUserId: string;
+  let invitedId: string;
 
   beforeAll(async () => {
     app = await buildApp();
@@ -41,9 +43,9 @@ describe('Super Admin account management', () => {
   }, 60_000);
 
   afterAll(async () => {
-    await prisma.refreshToken.deleteMany({ where: { userId: { in: [superUserId, adminUserId, customerUserId, managedUserId].filter(Boolean) } } });
-    await prisma.auditLog.deleteMany({ where: { entityId: { in: [superUserId, adminUserId, customerUserId, managedUserId].filter(Boolean) } } });
-    await prisma.user.deleteMany({ where: { id: { in: [superUserId, adminUserId, customerUserId, managedUserId].filter(Boolean) } } });
+    await prisma.refreshToken.deleteMany({ where: { userId: { in: [superUserId, adminUserId, customerUserId, managedUserId, invitedId].filter(Boolean) } } });
+    await prisma.auditLog.deleteMany({ where: { entityId: { in: [superUserId, adminUserId, customerUserId, managedUserId, invitedId].filter(Boolean) } } });
+    await prisma.user.deleteMany({ where: { id: { in: [superUserId, adminUserId, customerUserId, managedUserId, invitedId].filter(Boolean) } } });
     await app.close();
   });
 
@@ -73,6 +75,20 @@ describe('Super Admin account management', () => {
     const superCookie = cookieValue(superLogin.headers['set-cookie'], 'adminAccessToken');
     const superCsrf = cookieValue(superLogin.headers['set-cookie'], 'csrfToken');
     const headers = { cookie: `${superCookie}; ${superCsrf}`, 'x-csrf-token': superCsrf.slice('csrfToken='.length) };
+
+    const invited = await app.inject({
+      method: 'POST', url: '/api/admin/invitations', headers,
+      payload: { firstName: 'Staff', lastName: 'Test', email: 'invite-' + scope + '@example.com' },
+    });
+    expect(invited.statusCode).toBe(201);
+    invitedId = invited.json().data.account.id;
+    const token = invited.json().data.token;
+    const accept = () => app.inject({ method: 'POST', url: '/api/admin/auth/accept', payload: { token, newPassword: managedPassword } });
+    await prisma.passwordResetToken.updateMany({ where: { userId: invitedId }, data: { expiresAt: new Date(0) } });
+    expect((await accept()).statusCode).toBe(400);
+    await prisma.passwordResetToken.updateMany({ where: { userId: invitedId }, data: { expiresAt: new Date(Date.now() + 60000) } });
+    expect((await accept()).statusCode).toBe(200);
+    expect((await accept()).statusCode).toBe(400);
 
     const created = await app.inject({
       method: 'POST',
@@ -131,5 +147,23 @@ describe('Super Admin account management', () => {
     const finalSuperAdmin = await app.inject({ method: 'PATCH', url: `/api/admin/account-management/${superUserId}`, headers, payload: { status: 'BLOCKED' } });
     expect(finalSuperAdmin.statusCode).toBe(409);
     expect(finalSuperAdmin.json().error.code).toBe('FINAL_SUPER_ADMIN_REQUIRED');
+
+    const setup = await app.inject({ method: 'POST', url: '/api/admin/auth/mfa', headers, payload: { password: superPassword } });
+    expect(setup.statusCode).toBe(200);
+    const secret = setup.json().data.secret;
+    const generator = new TOTP({ secret });
+    const enrollment = await app.inject({ method: 'POST', url: '/api/admin/auth/mfa', headers,
+      payload: { password: superPassword, secret, code: generator.generate() } });
+    expect(enrollment.statusCode).toBe(200);
+    const recovery = enrollment.json().data.recovery;
+    expect(recovery).toHaveLength(8);
+    expect((await profile(superCookie)).statusCode).toBe(401);
+    const login = (code?: string) => app.inject({ method: 'POST', url: '/api/admin/auth/login', remoteAddress: '127.0.0.9', payload: { email: superEmail, password: superPassword, code } });
+    expect((await login()).statusCode).toBe(403);
+    expect((await login(recovery[0])).statusCode).toBe(200);
+    expect((await login(recovery[0])).statusCode).toBe(403);
+    const recovered = await app.inject({ method: 'POST', url: '/api/admin/auth/recover',
+      payload: { email: superEmail, recovery: recovery[1], code: generator.generate({ timestamp: Date.now() + 30000 }), newPassword: 'OwnerChanged123!' } });
+    expect(recovered.statusCode).toBe(200);
   }, 60_000);
 });

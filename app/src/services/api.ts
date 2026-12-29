@@ -403,8 +403,11 @@ export const authAPI = {
 };
 
 export const adminAuthAPI = {
-  login: (email: string, password: string) =>
-    adminApi.post('/auth/login', { email, password }),
+  login: (email: string, password: string, code?: string) =>
+    adminApi.post('/auth/login', { email, password, ...(code ? { code } : {}) }),
+  enroll: (data: { password: string; secret?: string; code?: string }) => adminApi.post('/auth/mfa', data),
+  recover: (data: { email: string; recovery: string; code: string; newPassword: string }) => adminApi.post('/auth/recover', data),
+  accept: (token: string, newPassword: string) => adminApi.post('/auth/accept', { token, newPassword }),
   googleStart: () => adminApi.get('/auth/google/start'),
   googleCallback: (code: string, state: string) => adminApi.post('/auth/google/callback', { code, state }),
   facebookStart: () => adminApi.get('/auth/facebook/start'),
@@ -497,6 +500,8 @@ export const adminAPI = {
   resolveReturn: (id: string, data: { status: 'APPROVED' | 'REJECTED'; resolutionNote: string; manualRefundCompleted?: true }) =>
     adminApi.patch(`/orders/returns/${id}`, data),
   getAdminAccounts: (params?: { search?: string; page?: number }) => adminApi.get<ApiSuccess<AdminAccount[]>>('/account-management', { params }),
+  invite: (data: { firstName: string; lastName: string; email: string; phone: string | null }) =>
+    adminApi.post<ApiSuccess<{ account: AdminAccount; token: string }>>('/invitations', data, { timeout: 30_000 }),
   createAdminAccount: (data: {
     firstName: string;
     lastName: string;

@@ -64,6 +64,8 @@ const AccountManagement = () => {
   }, [modalOpen]);
 
   const latestLoad = useRef(0);
+  const [inviting, setInviting] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState('');
   const [formError, setFormError] = useState('');
   const [pendingEmail, setPendingEmail] = useState('');
   const [notice, setNotice] = useState('');
@@ -104,6 +106,7 @@ const AccountManagement = () => {
       setFormError('');
       setEditing(null);
       setResetting(null);
+      setInviting(false);
       setIsCreating(false);
       setForm(emptyForm);
     }
@@ -134,6 +137,16 @@ const AccountManagement = () => {
     const email = form.email.trim().toLowerCase();
     try {
       setIsSaving(true);
+      if (inviting) {
+        const response = await adminAPI.invite({
+          firstName: form.firstName, lastName: form.lastName, email, phone: form.phone.trim() || null,
+        });
+        setInviteUrl(window.location.origin + '/admin/login#invite=' + response.data.data.token);
+        setNotice('Invitation created for ' + email + '. Share this single-use link privately. It expires in 30 minutes.');
+        closeModal(true);
+        await loadAccounts();
+        return;
+      }
       const response = await adminAPI.createAdminAccount({
         firstName: form.firstName,
         lastName: form.lastName,
@@ -225,14 +238,17 @@ const AccountManagement = () => {
           <h2 className="text-2xl font-bold text-slate-950">Admin account management</h2>
           <p className="text-sm text-slate-500">Manage Admin and Super Admin access. Passwords are never viewable.</p>
         </div>
-        <button type="button" disabled={isSaving || !!pendingEmail} onClick={() => { setNotice(''); setForm({ ...emptyForm }); setEditing(null); setResetting(null); setIsCreating(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 font-bold text-white hover:bg-blue-800">
+        <button type="button" disabled={isSaving || !!pendingEmail} onClick={() => { setNotice(''); setInviteUrl(''); setForm({ ...emptyForm }); setEditing(null); setResetting(null); setIsCreating(true); }} className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-3 font-bold text-white hover:bg-blue-800">
           <Plus className="h-4 w-4" aria-hidden="true" /> Create Admin account
         </button>
       </div>
 
+      {inviteUrl && <label className="block text-sm font-medium">Private invitation link
+        <input readOnly onFocus={e => e.target.select()} className="mt-1 block w-full rounded-lg border p-3" value={inviteUrl}/>
+      </label>}
       {notice && <div role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-blue-950">
         {notice} {pendingEmail && <button type="button" disabled={isSaving} onClick={() => void checkAccount()} className="font-semibold underline">Check account for {pendingEmail}</button>}
-        <button type="button" disabled={isSaving} onClick={() => { setPendingEmail(''); setNotice(''); }} className="ml-3 underline">Dismiss</button>
+        <button type="button" disabled={isSaving} onClick={() => { setPendingEmail(''); setNotice(''); setInviteUrl(''); }} className="ml-3 underline">Dismiss</button>
       </div>}
       {loadError && <p role="alert">Account list refresh failed. {loadError}</p>}
       <div className="flex gap-3">
@@ -266,11 +282,12 @@ const AccountManagement = () => {
         <form onSubmit={(event) => { event.preventDefault(); if (!isSaving) void (resetting ? resetPassword() : editing ? saveAccount() : createAccount()); }}>
         <div className="flex items-center justify-between border-b border-slate-200 p-6"><div><h3 id="account-title" className="text-xl font-bold text-slate-950">{resetting ? 'Reset password' : editing ? 'Edit admin account' : 'Create admin account'}</h3><p className="mt-1 text-xs text-slate-500">Passwords are hashed immediately and never returned.</p></div><button type="button" aria-label="Close" onClick={() => closeModal()} className="rounded-lg p-2 text-slate-500 hover:bg-slate-100"><X className="h-5 w-5" /></button></div>
         <div className="space-y-4 p-6">
-          {!resetting && <><div className="grid gap-4 sm:grid-cols-2"><Field label="First name" required value={form.firstName} onChange={(value) => setForm({ ...form, firstName: value })} /><Field label="Last name" required value={form.lastName} onChange={(value) => setForm({ ...form, lastName: value })} /></div><Field label="Email" type="email" required value={form.email} onChange={(value) => setForm({ ...form, email: value })} /><Field label="Phone" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} /><div className="grid gap-4 sm:grid-cols-2"><SelectField label="Role" value={form.role} options={['ADMIN', 'SUPER_ADMIN']} onChange={(value) => setForm({ ...form, role: value as AccountForm['role'] })} disabled={editing?.id === adminUser.id} />{editing ? <SelectField label="Status" value={form.status} options={['ACTIVE', 'BLOCKED']} onChange={(value) => setForm({ ...form, status: value as AccountForm['status'] })} disabled={editing.id === adminUser.id} /> : <div />}</div></>}
-          {!editing && <><Field label={resetting ? 'New strong password' : 'Password'} type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} required /><label className="flex items-center gap-3 text-sm font-medium text-slate-700"><input type="checkbox" checked={form.requirePasswordChange} onChange={(event) => setForm({ ...form, requirePasswordChange: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-blue-700" />Require password change on next login</label><p className="text-xs text-slate-500">Use at least 12 characters with upper/lowercase letters, a number, and a special character.</p></>}
+          {!resetting && <><div className="grid gap-4 sm:grid-cols-2"><Field label="First name" required value={form.firstName} onChange={(value) => setForm({ ...form, firstName: value })} /><Field label="Last name" required value={form.lastName} onChange={(value) => setForm({ ...form, lastName: value })} /></div><Field label="Email" type="email" required value={form.email} onChange={(value) => setForm({ ...form, email: value })} /><Field label="Phone" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} /><div className="grid gap-4 sm:grid-cols-2"><SelectField label="Role" value={form.role} options={['ADMIN', 'SUPER_ADMIN']} onChange={(value) => setForm({ ...form, role: value as AccountForm['role'] })} disabled={inviting || editing?.id === adminUser.id} />{editing ? <SelectField label="Status" value={form.status} options={['ACTIVE', 'BLOCKED']} onChange={(value) => setForm({ ...form, status: value as AccountForm['status'] })} disabled={editing.id === adminUser.id} /> : <div />}</div></>}
+          {isCreating && form.role === 'ADMIN' && <label className="flex gap-2 text-sm"><input type="checkbox" checked={inviting} onChange={e => setInviting(e.target.checked)} />Create a private 30-minute invitation instead of setting a password</label>}
+          {!editing && !inviting && <><Field label={resetting ? 'New strong password' : 'Password'} type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} required /><label className="flex items-center gap-3 text-sm font-medium text-slate-700"><input type="checkbox" checked={form.requirePasswordChange} onChange={(event) => setForm({ ...form, requirePasswordChange: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-blue-700" />Require password change on next login</label><p className="text-xs text-slate-500">Use at least 12 characters with upper/lowercase letters, a number, and a special character.</p></>}
         </div>
         {formError && <p role="alert" className="px-6 pb-4 text-red-700">{formError}</p>}
-        <div className="flex justify-end gap-3 border-t border-slate-200 p-6"><button type="button" onClick={() => closeModal()} className="px-4 py-2 text-slate-600" disabled={isSaving}>Cancel</button><button type="submit" disabled={isSaving} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{isSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}{resetting ? 'Replace password' : editing ? 'Save changes' : 'Create account'}<Check className="h-4 w-4" /></button></div>
+        <div className="flex justify-end gap-3 border-t border-slate-200 p-6"><button type="button" onClick={() => closeModal()} className="px-4 py-2 text-slate-600" disabled={isSaving}>Cancel</button><button type="submit" disabled={isSaving} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{isSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}{resetting ? 'Replace password' : editing ? 'Save changes' : inviting ? 'Create invitation' : 'Create account'}<Check className="h-4 w-4" /></button></div>
       </form></dialog>}
     </div>
   );
