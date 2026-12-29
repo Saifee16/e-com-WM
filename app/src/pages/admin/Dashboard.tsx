@@ -116,7 +116,7 @@ const AdminDashboard = () => {
       color: 'bg-purple-100 text-purple-600',
     },
     {
-      title: 'Products',
+      title: 'Active products',
       value: formatNumber(dashboard.products),
       icon: Package,
       color: 'bg-orange-100 text-orange-600',

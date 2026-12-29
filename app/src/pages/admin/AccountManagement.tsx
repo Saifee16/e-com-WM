@@ -258,7 +258,7 @@ const AccountManagement = () => {
 
       <PageNav page={page} hasMore={hasMore} onChange={setPage} />
       <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-        {isLoading ? <div className="p-12 text-center text-slate-500"><LoaderCircle className="mx-auto mb-3 h-8 w-8 animate-spin text-blue-700" />Loading accountsâ€¦</div> : (
+        {isLoading ? <div className="p-12 text-center text-slate-500"><LoaderCircle className="mx-auto mb-3 h-8 w-8 animate-spin text-blue-700" />Loading accounts…</div> : (
           <table className="block w-full lg:table">
             <thead className="hidden lg:table-header-group bg-slate-50"><tr>{['Account', 'Role', 'Status', 'Last login', 'Created', 'Actions'].map((heading) => <th key={heading} className="px-5 py-4 text-left text-sm font-medium text-slate-500">{heading}</th>)}</tr></thead>
             <tbody className="block lg:table-row-group divide-y divide-slate-100">

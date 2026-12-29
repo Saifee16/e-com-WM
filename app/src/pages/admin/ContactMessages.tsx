@@ -63,7 +63,7 @@ const ContactMessages = () => {
                     {message.isGuest && <span className="px-2 py-1 bg-amber-50 text-amber-700 rounded text-xs font-medium">Guest submission</span>}
                   </div>
                   <p className="text-sm text-gray-500">
-                    {message.name} Â· {message.email} Â· {new Date(message.createdAt).toLocaleString()}
+                    {message.name} · {message.email} · {new Date(message.createdAt).toLocaleString()}
                   </p>
                   <p className="text-gray-700 mt-4 whitespace-pre-wrap">{message.message}</p>
                 </div>

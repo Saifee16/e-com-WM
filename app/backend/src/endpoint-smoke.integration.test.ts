@@ -1189,6 +1189,21 @@ describe('endpoint smoke suite', () => {
         headers: { cookie: adminCookie },
       }),
     );
+    const matches = parseSuccess<OrderResponse[]>(await app.inject({
+      method: 'GET', url: '/api/admin/orders?search=Smoke%20Buyer&status=PENDING',
+      headers: { cookie: adminCookie },
+    }));
+    expect(matches.some((row) => row.id === variantOrder.id)).toBe(true);
+    // Repeating the same cancellation must not release inventory twice.
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const cancelled = parseSuccess<OrderResponse>(await app.inject({
+        method: 'PUT', url: `/api/admin/orders/${variantOrder.id}/status`,
+        headers: csrfHeaders(adminCookie), payload: { status: 'CANCELLED' },
+      }));
+      expect(cancelled.status).toBe('cancelled');
+    }
+    await expect(prisma.productVariant.findUniqueOrThrow({ where: { id: selectedVariant.id } })).resolves.toMatchObject({ stockQuantity: 3 });
+
     const statusUpdate = parseSuccess<OrderResponse>(
       await app.inject({
         method: 'PUT',
@@ -1265,6 +1280,12 @@ describe('endpoint smoke suite', () => {
       }),
     );
     expect(resolvedReturn.status).toBe('APPROVED');
+
+    expectError(await app.inject({
+      method: 'PATCH', url: `/api/admin/orders/returns/${returnRequest.id}`,
+      headers: csrfHeaders(adminCookie), payload: { status: 'REJECTED', resolutionNote: 'Duplicate resolution' },
+    }), 409, 'RETURN_ALREADY_RESOLVED');
+    expect(await prisma.auditLog.count({ where: { entityType: 'ReturnRequest', entityId: returnRequest.id } })).toBe(1);
 
     const refundedOrder = parseSuccess<OrderResponse>(
       await app.inject({

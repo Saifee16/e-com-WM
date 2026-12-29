@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertCircle,
-  ChevronDown,
   Eye,
   LoaderCircle,
   Search,
@@ -33,6 +32,7 @@ interface AdminOrderRow {
   status: AdminOrderStatus;
   date: string;
   items: number;
+  detail: ApiOrder;
 }
 
 const statuses: AdminOrderStatus[] = [
@@ -44,7 +44,13 @@ const statuses: AdminOrderStatus[] = [
   'cancelled',
   'refunded',
 ];
-const mutableStatuses: AdminOrderStatus[] = ['pending', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled'];
+const nextStatuses: Record<AdminOrderStatus, AdminOrderStatus[]> = {
+  pending: ['confirmed', 'cancelled'],
+  confirmed: ['processing', 'cancelled'],
+  processing: ['shipped', 'cancelled'],
+  shipped: ['delivered'],
+  delivered: [], cancelled: [], refunded: [],
+};
 
 const statusLabel = (status: AdminOrderStatus) => {
   if (status === 'delivered') return 'Completed';
@@ -53,6 +59,7 @@ const statusLabel = (status: AdminOrderStatus) => {
 };
 
 const mapOrderToRow = (order: ApiOrder): AdminOrderRow => ({
+  detail: order,
   _id: order.id,
   orderNumber: order.orderNumber,
   customer: order.shippingAddress.fullName ?? 'Guest customer',
@@ -201,7 +208,7 @@ const AdminOrders = () => {
         <div className="bg-white rounded-2xl border border-gray-200 p-12 text-center">
           <h3 className="text-lg font-medium text-gray-900 mb-2">No orders found</h3>
           <p className="text-gray-500">
-            {orders.length === 0 ? 'No orders have been placed yet.' : 'Try adjusting the filters.'}
+            {searchQuery.trim() || statusFilter !== 'all' || page > 1 ? 'No matches. Try another search or status.' : 'No orders have been placed yet.'}
           </p>
         </div>
       ) : (
@@ -244,33 +251,25 @@ const AdminOrders = () => {
                       >
                         <Eye className="w-5 h-5" />
                       </button>
-                      <div className="relative group">
-                        <button
-                          type="button"
-                          disabled={updatingOrderId === order._id}
-                          className="p-2 text-gray-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors disabled:opacity-50"
+                      {nextStatuses[order.status]?.length > 0 && (
+                        <select
                           aria-label={`Update ${order.orderNumber} status`}
+                          value=""
+                          disabled={!!updatingOrderId}
+                          className="rounded-lg border bg-white p-2 text-sm"
+                          onChange={(event) => {
+                            const next = event.target.value as AdminOrderStatus;
+                            if (next && window.confirm(`Mark ${order.orderNumber} as ${statusLabel(next)}? This may notify the customer.`)) {
+                              void updateOrderStatus(order._id, next);
+                            }
+                          }}
                         >
-                          {updatingOrderId === order._id ? (
-                            <LoaderCircle className="w-5 h-5 animate-spin" />
-                          ) : (
-                            <ChevronDown className="w-5 h-5" />
-                          )}
-                        </button>
-                        <div className="absolute right-0 top-full mt-2 w-44 bg-white rounded-xl shadow-lg border border-gray-200 opacity-0 invisible group-hover:opacity-100 group-hover:visible transition-all z-10">
-                          {mutableStatuses.map((status) => (
-                            <button
-                              type="button"
-                              key={status}
-                              disabled={status === order.status || updatingOrderId === order._id}
-                              onClick={() => void updateOrderStatus(order._id, status)}
-                              className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-50 first:rounded-t-xl last:rounded-b-xl capitalize disabled:opacity-40"
-                            >
-                              Mark as {statusLabel(status)}
-                            </button>
+                          <option value="">Update status</option>
+                          {nextStatuses[order.status].map((status) => (
+                            <option key={status} value={status}>{statusLabel(status)}</option>
                           ))}
-                        </div>
-                      </div>
+                        </select>
+                      )}
                     </div>
                   </td>
                 </tr>
@@ -302,7 +301,7 @@ const OrderDetailModal = ({ order, onClose }: { order: AdminOrderRow; onClose: (
       initial={{ opacity: 0, scale: 0.9 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.9 }}
-      className="bg-white rounded-3xl shadow-xl w-full max-w-lg"
+      className="bg-white rounded-3xl shadow-xl w-full max-w-lg max-h-[90dvh] overflow-y-auto"
       onClick={(event) => event.stopPropagation()}
     >
       <div className="p-6 border-b border-gray-200 flex items-center justify-between">
@@ -346,6 +345,14 @@ const OrderDetailModal = ({ order, onClose }: { order: AdminOrderRow; onClose: (
         </div>
 
         <div>
+          <h4 className="font-semibold">Fulfillment</h4>
+          <p>{order.detail.shippingAddress.phone}</p>
+          <p>{[order.detail.shippingAddress.line1, order.detail.shippingAddress.line2, order.detail.shippingAddress.city, order.detail.shippingAddress.state, order.detail.shippingAddress.postalCode].filter(Boolean).join(', ')}</p>
+          <p className="capitalize">{order.detail.shippingAddress.shippingMethod} shipping</p>
+          <p>Payment {order.detail.paymentStatus}</p>
+          <ul className="my-3 divide-y">{order.detail.items.map((item, i) =>
+            <li key={i} className="py-2">{item.quantity} x {item.name} {item.specs} {item.sku} ({formatPrice(item.price)} each)</li>
+          )}</ul>
           <p className="text-sm text-gray-500 mb-1">Order Date</p>
           <p className="font-medium text-gray-900">{formatDate(order.date)}</p>
         </div>

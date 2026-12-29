@@ -624,7 +624,7 @@ export const adminOrderRoutes: FastifyPluginAsync = async (app) => {
         ...(search ? { OR: [
           { orderNumber: match }, { guestEmail: match }, { user: { email: match } },
           { user: { firstName: match } }, { user: { lastName: match } },
-          ...['firstName', 'lastName', 'email'].map((key) => ({
+          ...['fullName', 'phone', 'email'].map((key) => ({
             shippingAddressSnapshot: { path: [key], string_contains: search, mode: 'insensitive' as const },
           })),
         ] } : {}),
@@ -670,6 +670,7 @@ export const adminOrderRoutes: FastifyPluginAsync = async (app) => {
       z.object({ status: z.literal('REJECTED'), resolutionNote: z.string().trim().min(3).max(1000), manualRefundCompleted: z.boolean().optional() }),
     ]).parse(request.body);
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM return_requests WHERE id = ${params.id}::uuid FOR UPDATE`;
       const existing = await tx.returnRequest.findUnique({ where: { id: params.id } });
       if (!existing) return null;
       if (existing.status !== 'PENDING') return 'RESOLVED' as const;
@@ -687,6 +688,10 @@ export const adminOrderRoutes: FastifyPluginAsync = async (app) => {
       if (body.status === 'APPROVED') {
         await tx.order.update({ where: { id: existing.orderId }, data: { status: 'REFUNDED', paymentStatus: 'REFUNDED' } });
       }
+      await tx.auditLog.create({ data: {
+        actorUserId: request.authUser!.id, action: 'STATUS_CHANGE', entityType: 'ReturnRequest',
+        entityId: existing.id, before: { status: existing.status }, after: { status: body.status, orderId: existing.orderId },
+      } });
       return updated;
     });
     if (!result) return fail(reply, 404, { code: 'RETURN_NOT_FOUND', message: 'Return request not found' });
