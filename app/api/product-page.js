@@ -198,7 +198,7 @@ async function renderPage(request, response) {
   if (!shellResponse.ok || !productResponse.ok) { response.status(productResponse.status === 404 ? 404 : 502).send('Product page unavailable'); return; }
   const product = (await productResponse.json())?.data;
   if (!product?.slug) { response.status(404).send('Product not found'); return; }
-  response.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+  response.setHeader('Cache-Control', 'public, s-maxage=60, stale-while-revalidate=60');
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.status(200).send(renderProductShell(await shellResponse.text(), product));
 }

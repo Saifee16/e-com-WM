@@ -46,8 +46,8 @@ const AdminUsers = () => {
         if (active) setIsLoading(false);
       }
     };
-    void loadUsers();
-    return () => { active = false; };
+    const timer = window.setTimeout(() => void loadUsers(), searchQuery ? 250 : 0);
+    return () => { window.clearTimeout(timer); active = false; };
   }, [reloadVersion, page, searchQuery]);
 
   const filteredUsers = users;

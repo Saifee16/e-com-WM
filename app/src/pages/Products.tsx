@@ -725,7 +725,7 @@ const Products = () => {
               to="/products?condition=new"
               className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:border-blue-300 hover:text-blue-700"
             >
-              New
+              New phones
             </Link>
 
 
@@ -748,7 +748,7 @@ const Products = () => {
 
         {routeCategory === 'phones' && (
           <nav tabIndex={0} className='mt-4 flex flex-nowrap gap-2 overflow-x-auto pb-1 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-700 lg:flex-wrap lg:overflow-visible lg:pb-0' aria-label='Phone shopping pages'>
-            {SEO_LANDING_PAGES.map((page) => {
+            {SEO_LANDING_PAGES.filter((page) => !categoryOptions.some((category) => categoryHref(category) === page.path)).map((page) => {
               const isCurrentPage = location.pathname === page.path;
 
               return (

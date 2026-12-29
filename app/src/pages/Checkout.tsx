@@ -75,7 +75,7 @@ const Checkout = () => {
       );
       setOrderNumber(response.data.data.orderNumber);
       setOrderComplete(true);
-      void refreshCart().catch(() => showToast('Order placed. Refresh the cart to see current items.', 'error'));
+      void refreshCart(() => showToast('Order placed. Refresh the cart to see current items.', 'error'));
     } catch (error: unknown) {
       showToast(getApiErrorMessage(error, 'Unable to place the order. Please try again.'), 'error');
     }

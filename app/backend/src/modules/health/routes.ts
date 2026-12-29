@@ -32,6 +32,7 @@ export const createHealthRoutes = (
   app.get('/health', async (_request, reply) => {
     return ok(reply, {
       service: 'ecommerce-backend',
+      release: process.env.RENDER_GIT_COMMIT?.slice(0, 12) ?? 'local',
       status: 'ok',
       version: process.env.npm_package_version ?? '0.0.0',
     });

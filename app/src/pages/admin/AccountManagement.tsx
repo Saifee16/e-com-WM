@@ -64,6 +64,7 @@ const AccountManagement = () => {
   }, [modalOpen]);
 
   const latestLoad = useRef(0);
+  const [formError, setFormError] = useState('');
   const [pendingEmail, setPendingEmail] = useState('');
   const [notice, setNotice] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -86,9 +87,13 @@ const AccountManagement = () => {
   }, [search, page]);
 
   useEffect(() => {
-    if (adminUser?.role === 'SUPER_ADMIN') void loadAccounts();
-    else setIsLoading(false);
-  }, [adminUser?.role, loadAccounts]);
+    if (adminUser?.role !== 'SUPER_ADMIN') return;
+    const timer = window.setTimeout(() => void loadAccounts(), search ? 250 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      latestLoad.current += 1;
+    };
+  }, [adminUser?.role, loadAccounts, search]);
 
   if (adminUser?.role !== 'SUPER_ADMIN') {
     return <div className="rounded-2xl border border-red-200 bg-red-50 p-8 text-red-800">Super Admin access is required for account management.</div>;
@@ -96,6 +101,7 @@ const AccountManagement = () => {
 
   const closeModal = (force = false) => {
     if (!isSaving || force) {
+      setFormError('');
       setEditing(null);
       setResetting(null);
       setIsCreating(false);
@@ -154,7 +160,7 @@ const AccountManagement = () => {
         setNotice('Creation could not be confirmed. Check the account before trying again.');
         return;
       }
-      showToast(getApiErrorMessage(error, 'Administrator account could not be created.'), 'error');
+      setFormError(getApiErrorMessage(error, 'Administrator account could not be created.'));
     } finally {
       setIsSaving(false);
     }
@@ -178,7 +184,7 @@ const AccountManagement = () => {
       closeModal(true);
       await loadAccounts();
     } catch (error) {
-      showToast(getApiErrorMessage(error, 'Administrator account could not be updated.'), 'error');
+      setFormError(getApiErrorMessage(error, 'Administrator account could not be updated.'));
     } finally {
       setIsSaving(false);
     }
@@ -196,7 +202,7 @@ const AccountManagement = () => {
       closeModal(true);
       await loadAccounts();
     } catch (error) {
-      showToast(getApiErrorMessage(error, 'Password could not be reset.'), 'error');
+      setFormError(getApiErrorMessage(error, 'Password could not be reset.'));
     } finally {
       setIsSaving(false);
     }
@@ -263,6 +269,7 @@ const AccountManagement = () => {
           {!resetting && <><div className="grid gap-4 sm:grid-cols-2"><Field label="First name" required value={form.firstName} onChange={(value) => setForm({ ...form, firstName: value })} /><Field label="Last name" required value={form.lastName} onChange={(value) => setForm({ ...form, lastName: value })} /></div><Field label="Email" type="email" required value={form.email} onChange={(value) => setForm({ ...form, email: value })} /><Field label="Phone" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} /><div className="grid gap-4 sm:grid-cols-2"><SelectField label="Role" value={form.role} options={['ADMIN', 'SUPER_ADMIN']} onChange={(value) => setForm({ ...form, role: value as AccountForm['role'] })} disabled={editing?.id === adminUser.id} />{editing ? <SelectField label="Status" value={form.status} options={['ACTIVE', 'BLOCKED']} onChange={(value) => setForm({ ...form, status: value as AccountForm['status'] })} disabled={editing.id === adminUser.id} /> : <div />}</div></>}
           {!editing && <><Field label={resetting ? 'New strong password' : 'Password'} type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} required /><label className="flex items-center gap-3 text-sm font-medium text-slate-700"><input type="checkbox" checked={form.requirePasswordChange} onChange={(event) => setForm({ ...form, requirePasswordChange: event.target.checked })} className="h-4 w-4 rounded border-slate-300 text-blue-700" />Require password change on next login</label><p className="text-xs text-slate-500">Use at least 12 characters with upper/lowercase letters, a number, and a special character.</p></>}
         </div>
+        {formError && <p role="alert" className="px-6 pb-4 text-red-700">{formError}</p>}
         <div className="flex justify-end gap-3 border-t border-slate-200 p-6"><button type="button" onClick={() => closeModal()} className="px-4 py-2 text-slate-600" disabled={isSaving}>Cancel</button><button type="submit" disabled={isSaving} className="inline-flex items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 font-semibold text-white disabled:opacity-50">{isSaving && <LoaderCircle className="h-4 w-4 animate-spin" />}{resetting ? 'Replace password' : editing ? 'Save changes' : 'Create account'}<Check className="h-4 w-4" /></button></div>
       </form></dialog>}
     </div>

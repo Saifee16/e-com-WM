@@ -121,9 +121,9 @@ const AdminOrders = () => {
       }
     };
 
-    void loadOrders();
+    const timer = window.setTimeout(() => void loadOrders(), searchQuery ? 250 : 0);
 
-    return () => {
+    return () => { window.clearTimeout(timer);
       isActive = false;
     };
   }, [reloadVersion, page, searchQuery, statusFilter]);
